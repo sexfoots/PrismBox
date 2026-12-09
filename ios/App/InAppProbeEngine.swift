@@ -182,7 +182,7 @@ enum InAppProbeEngine {
         targets: [ProxyNode],
         allNodes: [ProxyNode],
         settings: AppSettings,
-        onEachResult: @escaping @Sendable (String, Int) async -> Void
+        onEachResult: @escaping @MainActor @Sendable (String, Int) -> Void
     ) async {
         ensureLibboxSetup()
 

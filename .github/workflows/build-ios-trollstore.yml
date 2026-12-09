@@ -40,14 +40,15 @@ jobs:
         with:
           go-version: "^1.26.0"
           check-latest: true
+          cache: false
 
       - name: Install XcodeGen & ldid
         run: |
           brew install xcodegen ldid
 
-      - name: Cache Compiled Libbox.xcframework
+      - name: Restore Cached Libbox.xcframework
         id: cache-libbox
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ios/Frameworks/Libbox.xcframework
           key: libbox-ios-v1.14.7-mieru3.40.0-${{ hashFiles('ios/scripts/build-libbox.sh', 'ios/scripts/mieru_bridge.go') }}
@@ -56,6 +57,13 @@ jobs:
         if: steps.cache-libbox.outputs.cache-hit != 'true'
         run: |
           ./ios/scripts/build-libbox.sh
+
+      - name: Save Compiled Libbox.xcframework Cache
+        if: steps.cache-libbox.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ios/Frameworks/Libbox.xcframework
+          key: libbox-ios-v1.14.7-mieru3.40.0-${{ hashFiles('ios/scripts/build-libbox.sh', 'ios/scripts/mieru_bridge.go') }}
 
       - name: Generate Xcode Project & Compile Unsigned Release App
         run: |

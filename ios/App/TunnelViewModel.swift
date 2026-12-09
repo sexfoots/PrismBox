@@ -359,10 +359,13 @@ public final class TunnelViewModel: ObservableObject {
             return
         }
 
-        guard let comps = URLComponents(url: url, resolvingAgainstBaseValues: false) else { return }
-        let queryMap = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).compactMap { item in
-            item.value.map { (item.name.lowercased(), $0) }
-        })
+        guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
+        var queryMap: [String: String] = [:]
+        for item in comps.queryItems ?? [] {
+            if let val = item.value {
+                queryMap[item.name.lowercased()] = val
+            }
+        }
         if let remoteUrl = queryMap["url"] ?? queryMap["config"] {
             let subName = queryMap["name"] ?? URL(string: remoteUrl)?.host ?? "外部导入订阅"
             Task {
@@ -525,9 +528,7 @@ public final class TunnelViewModel: ObservableObject {
                 allNodes: allNodesSnapshot,
                 settings: settingsSnapshot
             ) { [weak self] nodeId, ms in
-                await MainActor.run {
-                    self?.updateNodeLatency(id: nodeId, ms: ms)
-                }
+                self?.updateNodeLatency(id: nodeId, ms: ms)
             }
         }
     }
