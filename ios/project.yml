@@ -1,0 +1,88 @@
+name: PrismBox
+options:
+  bundleIdPrefix: dev.prismbox.ios
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+  defaultConfig: Release
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    ENABLE_BITCODE: NO
+    SWIFT_STRICT_CONCURRENCY: minimal
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "1.3.0"
+    CURRENT_PROJECT_VERSION: "104"
+    CLANG_ENABLE_MODULES: YES
+
+targets:
+  PrismBox:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.prismbox.ios
+        PRODUCT_NAME: PrismBox
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/App.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -ObjC
+          - -lresolv
+    dependencies:
+      - target: PrismBoxTunnel
+        embed: true
+        codeSign: false
+      - framework: Frameworks/Libbox.xcframework
+        embed: false
+        link: true
+      - sdk: NetworkExtension.framework
+      - sdk: Network.framework
+      - sdk: UIKit.framework
+
+  PrismBoxTunnel:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Tunnel
+        excludes:
+          - Info.plist
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.prismbox.ios.tunnel
+        PRODUCT_NAME: PrismBoxTunnel
+        INFOPLIST_FILE: Tunnel/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/Tunnel.entitlements
+        SKIP_INSTALL: YES
+        OTHER_LDFLAGS:
+          - $(inherited)
+          - -ObjC
+          - -lresolv
+    dependencies:
+      - framework: Frameworks/Libbox.xcframework
+        embed: false
+        link: true
+      - sdk: NetworkExtension.framework
+      - sdk: Network.framework
+      - sdk: UIKit.framework
+
+schemes:
+  PrismBox:
+    build:
+      targets:
+        PrismBox: all
+        PrismBoxTunnel: all
+    run:
+      config: Debug
+    archive:
+      config: Release

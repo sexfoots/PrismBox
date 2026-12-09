@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>platform-application</key>
+	<true/>
+	<key>application-identifier</key>
+	<string>PRISMBOX88.dev.prismbox.ios.tunnel</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>PRISMBOX88</string>
+	<key>com.apple.developer.networking.networkextension</key>
+	<array>
+		<string>packet-tunnel-provider</string>
+	</array>
+	<key>com.apple.developer.networking.multipath</key>
+	<true/>
+	<key>com.apple.developer.networking.wifi-info</key>
+	<true/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.dev.prismbox.ios</string>
+	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>PRISMBOX88.dev.prismbox.ios</string>
+	</array>
+</dict>
+</plist>

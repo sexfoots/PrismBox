@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PrismBox</string>
+    <string name="tile_label">PrismBox 代理</string>
+    <string name="notif_channel_name">PrismBox 核心服务</string>
+    <string name="notif_channel_desc">显示实时代理状态与上下行网速</string>
+</resources>

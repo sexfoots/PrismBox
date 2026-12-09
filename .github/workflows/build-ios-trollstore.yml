@@ -1,0 +1,96 @@
+name: Build iOS TrollStore TIPA & IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-trollstore:
+    name: Build PrismBox iOS (TrollStore CoreTrust)
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Normalize Shell Script Permissions & Line Endings
+        run: |
+          sed -i '' 's/\r$//' ios/scripts/*.sh
+          chmod +x ios/scripts/*.sh
+
+      - name: Fast Typecheck Shared Swift Core (13-Protocol Codec & Prober)
+        run: |
+          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
+          xcrun --sdk iphoneos swiftc -typecheck \
+            -sdk "$SDK_PATH" \
+            -target arm64-apple-ios15.0 \
+            ios/Shared/*.swift
+
+      - name: Setup Go 1.26 for sing-box v1.14.7 & Mieru v3.40.0
+        uses: actions/setup-go@v5
+        with:
+          go-version: "^1.26.0"
+          check-latest: true
+
+      - name: Install XcodeGen & ldid
+        run: |
+          brew install xcodegen ldid
+
+      - name: Cache Compiled Libbox.xcframework
+        id: cache-libbox
+        uses: actions/cache@v4
+        with:
+          path: ios/Frameworks/Libbox.xcframework
+          key: libbox-ios-v1.14.7-mieru3.40.0-${{ hashFiles('ios/scripts/build-libbox.sh', 'ios/scripts/mieru_bridge.go') }}
+
+      - name: Build Libbox.xcframework (sing-box v1.14.7 + In-Process Mieru v3.40.0)
+        if: steps.cache-libbox.outputs.cache-hit != 'true'
+        run: |
+          ./ios/scripts/build-libbox.sh
+
+      - name: Generate Xcode Project & Compile Unsigned Release App
+        run: |
+          cd ios
+          xcodegen generate
+          xcodebuild build \
+            -project PrismBox.xcodeproj \
+            -scheme PrismBox \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Sign with TrollStore CoreTrust Entitlements & Package TIPA/IPA
+        run: |
+          ./ios/scripts/package-trollstore.sh \
+            ios/build/Build/Products/Release-iphoneos/PrismBox.app \
+            ios/dist
+
+      - name: Upload PrismBox TrollStore TIPA & IPA Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PrismBox-iOS-TrollStore
+          path: |
+            ios/dist/PrismBox-TrollStore.tipa
+            ios/dist/PrismBox-TrollStore.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach TIPA & IPA to GitHub Release (on Tag Push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ios/dist/PrismBox-TrollStore.tipa
+            ios/dist/PrismBox-TrollStore.ipa

@@ -1,0 +1,21 @@
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+*.keystore
+*.jks
+.DS_Store
+
+# Exclude >100MB Android prebuilt binaries from Git push (fetched via scripts/update-libbox.ps1)
+app/libs/*.aar
+app/src/main/jniLibs/**/*.so
+
+# Exclude generated iOS Xcode & XCFramework build artifacts
+ios/build/
+ios/dist/
+ios/Frameworks/*.xcframework
+ios/*.xcodeproj/
+ios/*.xcworkspace/
