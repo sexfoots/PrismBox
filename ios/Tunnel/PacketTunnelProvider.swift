@@ -15,6 +15,8 @@ public final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var isStopping: Bool = false
 
     public override init() {
+        setenv("QUIC_GO_DISABLE_ECN", "true", 1)
+        setenv("QUIC_GO_DISABLE_GSO", "true", 1)
         LibboxPrepareCrashSignalHandlers()
         LibboxReinstallCrashSignalHandlers()
         super.init()
@@ -37,8 +39,8 @@ public final class PacketTunnelProvider: NEPacketTunnelProvider {
         setupOpts.logMaxLines = 1500
         setupOpts.debug = false
         setupOpts.crashReportSource = "PrismBoxTunnel"
-        setupOpts.appVersion = "104"
-        setupOpts.appMarketingVersion = "1.3.0"
+        setupOpts.appVersion = "106"
+        setupOpts.appMarketingVersion = "1.3.2"
         setupOpts.oomKillerEnabled = true
 
         var setupErr: NSError?

@@ -334,7 +334,11 @@ public enum SingBoxConfigBuilder {
 
         outbounds.append(["type": "direct", "tag": "direct"])
         var root: [String: Any] = [
-            "log": ["level": "warn"],
+            "log": [
+                "level": "info",
+                "timestamp": true,
+                "output": AppGroup.singBoxCoreLogFileURL.path
+            ],
             "dns": [
                 "servers": [
                     ["type": "udp", "tag": "dns-direct", "server": settings.directDnsServer.isEmpty ? "223.5.5.5" : settings.directDnsServer, "server_port": 53]
@@ -538,6 +542,8 @@ public enum SingBoxConfigBuilder {
             if !node.obfsType.isEmpty {
                 ob["obfs"] = ["type": node.obfsType, "password": node.obfsPassword]
             }
+            ob["disable_path_mtu_discovery"] = true
+            ob["disable_chrome_parrot"] = true
             ob["tls"] = buildQuicTls(node, settings: settings, defaultAlpn: ["h3"])
 
         case .tuic:
@@ -549,6 +555,7 @@ public enum SingBoxConfigBuilder {
             ob["congestion_control"] = node.congestionControl.isEmpty ? "bbr" : node.congestionControl
             ob["udp_relay_mode"] = node.udpRelayMode.isEmpty ? "native" : node.udpRelayMode
             if node.zeroRttHandshake { ob["zero_rtt_handshake"] = true }
+            ob["disable_path_mtu_discovery"] = true
             ob["tls"] = buildQuicTls(node, settings: settings, defaultAlpn: ["h3"])
 
         case .anytls:

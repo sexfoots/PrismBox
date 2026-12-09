@@ -846,22 +846,45 @@ private struct DiagnosticsTabView: View {
                         .foregroundColor(.secondary)
                     Spacer()
                 } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 4) {
-                            ForEach(Array(vm.tunnelLogs.enumerated()), id: \.offset) { _, line in
-                                Text(line)
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundColor(line.contains("[ERROR]") ? .red : .primary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 4) {
+                                ForEach(Array(vm.tunnelLogs.enumerated()), id: \.offset) { idx, line in
+                                    Text(line)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundColor(
+                                            (line.contains("[ERROR]") || line.contains("ERROR ")) ? .red :
+                                            ((line.contains("[WARN]") || line.contains("WARN ")) ? .orange : .primary)
+                                        )
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .id(idx)
+                                }
+                            }
+                            .padding(12)
+                        }
+                        .onAppear {
+                            if !vm.tunnelLogs.isEmpty {
+                                proxy.scrollTo(vm.tunnelLogs.count - 1, anchor: .bottom)
                             }
                         }
-                        .padding(12)
+                        .onChange(of: vm.tunnelLogs.count) { newCount in
+                            if newCount > 0 {
+                                proxy.scrollTo(newCount - 1, anchor: .bottom)
+                            }
+                        }
                     }
                 }
             }
             .background(Color(UIColor.systemGroupedBackground))
             .navigationTitle("诊断日志")
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("复制日志") {
+                        UIPasteboard.general.string = vm.tunnelLogs.joined(separator: "\n")
+                        vm.showToast("已复制全部诊断日志")
+                    }
+                    .disabled(vm.tunnelLogs.isEmpty)
+                }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
                     Button("配置预览") {
                         if let node = vm.selectedNode {

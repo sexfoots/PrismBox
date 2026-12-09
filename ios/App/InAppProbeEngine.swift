@@ -168,34 +168,65 @@ final class InAppProbePlatformInterface: NSObject, LibboxPlatformInterfaceProtoc
 
 enum InAppProbeEngine {
 
-    private static var isSetupDone = false
+    private static var sharedServer: LibboxCommandServer?
+    private static var sharedPlatform: InAppProbePlatformInterface?
     private static let setupLock = NSLock()
 
-    private static func ensureLibboxSetup() {
+    private static func acquireProbeServer() -> LibboxCommandServer? {
         setupLock.lock()
         defer { setupLock.unlock() }
-        guard !isSetupDone else { return }
+        if let existing = sharedServer {
+            return existing
+        }
 
-        let probeRoot = AppGroup.sharedDirectory.appendingPathComponent("InAppProbe", isDirectory: true)
-        let working = probeRoot.appendingPathComponent("Working", isDirectory: true)
-        let temp = probeRoot.appendingPathComponent("Temp", isDirectory: true)
+        setenv("QUIC_GO_DISABLE_ECN", "true", 1)
+        setenv("QUIC_GO_DISABLE_GSO", "true", 1)
+
+        // Use short NSTemporaryDirectory() path + TCP listen port so Darwin 104-byte sockaddr_un sun_path is never touched
+        let probeRoot = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            .appendingPathComponent("pb", isDirectory: true)
+        let working = probeRoot.appendingPathComponent("w", isDirectory: true)
+        let temp = probeRoot.appendingPathComponent("t", isDirectory: true)
         try? FileManager.default.createDirectory(at: working, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+
+        let cmdPort = LatencyTester.allocateFreeLoopbackPorts(count: 1).first ?? 49271
 
         let opts = LibboxSetupOptions()
         opts.basePath = probeRoot.path
         opts.workingPath = working.path
         opts.tempPath = temp.path
+        opts.commandServerListenPort = Int32(cmdPort)
+        opts.commandServerSecret = UUID().uuidString
         opts.logMaxLines = 500
         opts.debug = false
         opts.crashReportSource = "PrismBoxAppProbe"
-        opts.appVersion = "104"
-        opts.appMarketingVersion = "1.3.0"
+        opts.appVersion = "106"
+        opts.appMarketingVersion = "1.3.2"
         opts.oomKillerEnabled = false
 
-        var err: NSError?
-        LibboxSetup(opts, &err)
-        isSetupDone = (err == nil)
+        var setupErr: NSError?
+        LibboxSetup(opts, &setupErr)
+        if let setupErr {
+            AppGroup.appendTunnelLog("ERROR", "离线测速初始化失败: \(setupErr.localizedDescription)")
+            return nil
+        }
+
+        let platform = InAppProbePlatformInterface()
+        var serverErr: NSError?
+        guard let server = LibboxNewCommandServer(platform, platform, &serverErr), serverErr == nil else {
+            AppGroup.appendTunnelLog("ERROR", "离线测速服务创建失败: \(serverErr?.localizedDescription ?? "unknown")")
+            return nil
+        }
+        do {
+            try server.start()
+            sharedPlatform = platform
+            sharedServer = server
+            return server
+        } catch {
+            AppGroup.appendTunnelLog("ERROR", "离线测速服务监听失败: \(error.localizedDescription)")
+            return nil
+        }
     }
 
     static func probeBatch(
@@ -204,7 +235,10 @@ enum InAppProbeEngine {
         settings: AppSettings,
         onEachResult: @escaping @MainActor @Sendable (String, Int) -> Void
     ) async {
-        ensureLibboxSetup()
+        guard let server = acquireProbeServer() else {
+            for t in targets { await onEachResult(t.id, ProxyNode.latencyTimeout) }
+            return
+        }
 
         // Split into chunks of 32 nodes per ephemeral sing-box instance to keep fd usage low
         let chunks = stride(from: 0, to: targets.count, by: 32).map {
@@ -230,18 +264,13 @@ enum InAppProbeEngine {
                 mieruLocalPorts: mieruPorts
             )
 
-            let platform = InAppProbePlatformInterface()
-            var serverErr: NSError?
-            guard !compiled.nodeIdToProbePort.isEmpty,
-                  let server = LibboxNewCommandServer(platform, platform, &serverErr),
-                  serverErr == nil else {
+            guard !compiled.nodeIdToProbePort.isEmpty else {
                 for mId in startedMieruIds { LibboxStopMieruProxy(mId) }
                 for n in chunk { await onEachResult(n.id, ProxyNode.latencyTimeout) }
                 continue
             }
 
             do {
-                try server.start()
                 try server.startOrReloadService(compiled.configJson, options: LibboxOverrideOptions())
                 // Allow physical interface binding and loopback listeners to settle
                 try? await Task.sleep(nanoseconds: 260_000_000)
@@ -265,7 +294,7 @@ enum InAppProbeEngine {
                             let ms = LatencyTester.measureRealDelay(
                                 localSocksPort: localPort,
                                 testUrl: testUrl,
-                                timeoutMs: 5500
+                                timeoutMs: 4000
                             )
                             return (node.id, ms)
                         }
@@ -280,7 +309,6 @@ enum InAppProbeEngine {
             }
 
             try? server.closeService()
-            server.close()
             for mId in startedMieruIds { LibboxStopMieruProxy(mId) }
         }
     }
