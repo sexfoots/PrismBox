@@ -17,6 +17,8 @@ if ! command -v ldid >/dev/null 2>&1; then
 fi
 
 mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
+APP_BUNDLE="$(cd "$(dirname "$APP_BUNDLE")" && pwd)/$(basename "$APP_BUNDLE")"
 STAGE_DIR="$(mktemp -d)"
 cleanup() {
   rm -rf "$STAGE_DIR"
@@ -42,8 +44,8 @@ ldid -S"$IOS_ROOT/Config/App.entitlements" \
   "$STAGE_DIR/Payload/PrismBox.app/PrismBox"
 
 echo "==> Verifying embedded entitlements ..."
-ldid -e "$STAGE_DIR/Payload/PrismBox.app/PlugIns/PrismBoxTunnel.appex/PrismBoxTunnel" | head -n 25
-ldid -e "$STAGE_DIR/Payload/PrismBox.app/PrismBox" | head -n 25
+ldid -e "$STAGE_DIR/Payload/PrismBox.app/PlugIns/PrismBoxTunnel.appex/PrismBoxTunnel"
+ldid -e "$STAGE_DIR/Payload/PrismBox.app/PrismBox"
 
 (
   cd "$STAGE_DIR"
