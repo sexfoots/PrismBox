@@ -8,6 +8,8 @@ public final class PacketTunnelProvider: NEPacketTunnelProvider {
     private lazy var platformInterface = TunnelPlatformInterface(tunnel: self)
     private var commandServer: LibboxCommandServer?
     private var activeProbePorts: [String: Int] = [:]
+    private var activeNodeIdToTag: [String: String] = [:]
+    private var activeClashApiPort: Int = 9090
     private var activeNodeName: String = ""
     private var activeNodeId: String = ""
     private var isStopping: Bool = false
@@ -120,6 +122,39 @@ public final class PacketTunnelProvider: NEPacketTunnelProvider {
                 return encodeJson(["ok": false, "error": error.localizedDescription])
             }
 
+        case "select_node":
+            let requestedId = (payload["nodeId"] as? String) ?? ""
+            if !requestedId.isEmpty,
+               let targetTag = activeNodeIdToTag[requestedId],
+               await switchSelectorViaClashApi(port: activeClashApiPort, outboundTag: targetTag) {
+                activeNodeId = requestedId
+                activeNodeName = targetTag
+                AppGroup.defaults.set(requestedId, forKey: AppGroup.Key.activeNodeId)
+                AppGroup.defaults.set(targetTag, forKey: AppGroup.Key.activeNodeName)
+                AppGroup.appendTunnelLog("INFO", "已无损秒切出站节点 -> \(targetTag)")
+                return encodeJson([
+                    "ok": true,
+                    "activeNodeId": activeNodeId,
+                    "activeNodeName": activeNodeName,
+                    "probePorts": activeProbePorts
+                ])
+            }
+            // Fallback to full config reload if newly added node is not yet in active selector
+            do {
+                try await runOnServiceQueue { [self] in
+                    try compileAndReloadLocked()
+                }
+                return encodeJson([
+                    "ok": true,
+                    "activeNodeId": activeNodeId,
+                    "activeNodeName": activeNodeName,
+                    "probePorts": activeProbePorts
+                ])
+            } catch {
+                AppGroup.appendTunnelLog("ERROR", "切换重载失败: \(error.localizedDescription)")
+                return encodeJson(["ok": false, "error": error.localizedDescription])
+            }
+
         case "status":
             return encodeJson([
                 "ok": true,
@@ -131,6 +166,13 @@ public final class PacketTunnelProvider: NEPacketTunnelProvider {
         case "probe_group":
             let testUrl = (payload["testUrl"] as? String) ?? LatencyTester.defaultHttp204Url
             let requestedIds = (payload["nodeIds"] as? [String]) ?? Array(activeProbePorts.keys)
+            // If newly imported nodes don't have probe ports in the running tunnel yet, hot-reload first
+            if requestedIds.contains(where: { activeProbePorts[$0] == nil }) {
+                try? await runOnServiceQueue { [self] in
+                    try compileAndReloadLocked()
+                }
+                try? await Task.sleep(nanoseconds: 180_000_000)
+            }
             let snapshotPorts = activeProbePorts
             let results = await measureBatchInExtension(nodeIds: requestedIds, portMap: snapshotPorts, testUrl: testUrl)
             return encodeJson([
@@ -232,8 +274,30 @@ public final class PacketTunnelProvider: NEPacketTunnelProvider {
         activeNodeId = selected.id
         activeNodeName = selected.name
         activeProbePorts = compiled.nodeIdToProbePort
+        activeNodeIdToTag = compiled.nodeIdToTag
+        activeClashApiPort = store.settings.clashApiPort
         AppGroup.defaults.set(selected.id, forKey: AppGroup.Key.activeNodeId)
         AppGroup.defaults.set(selected.name, forKey: AppGroup.Key.activeNodeName)
+    }
+
+    private func switchSelectorViaClashApi(port: Int, outboundTag: String) async -> Bool {
+        guard let url = URL(string: "http://127.0.0.1:\(port)/proxies/proxy"),
+              let body = try? JSONSerialization.data(withJSONObject: ["name": outboundTag]) else {
+            return false
+        }
+        var req = URLRequest(url: url, timeoutInterval: 2.0)
+        req.httpMethod = "PUT"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        do {
+            let (_, resp) = try await URLSession.shared.data(for: req)
+            if let http = resp as? HTTPURLResponse {
+                return (200...299).contains(http.statusCode)
+            }
+        } catch {
+            AppGroup.appendTunnelLog("WARN", "Clash API 切换回退重载: \(error.localizedDescription)")
+        }
+        return false
     }
 
     private func measureBatchInExtension(

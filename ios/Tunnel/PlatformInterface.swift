@@ -302,18 +302,36 @@ public final class TunnelPlatformInterface: NSObject, LibboxPlatformInterfacePro
         _ = semaphore.wait(timeout: .now() + .seconds(2))
     }
 
+    private static func isVirtualTunnelInterface(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower.hasPrefix("utun")
+            || lower.hasPrefix("ipsec")
+            || lower.hasPrefix("ppp")
+            || lower.hasPrefix("lo")
+            || lower.hasPrefix("awdl")
+            || lower.hasPrefix("llw")
+    }
+
+    private static func selectPhysicalInterface(from path: Network.NWPath) -> Network.NWInterface? {
+        let candidates = path.availableInterfaces.filter { !isVirtualTunnelInterface($0.name) }
+        if let wifi = candidates.first(where: { $0.type == .wifi }) { return wifi }
+        if let eth = candidates.first(where: { $0.type == .wiredEthernet }) { return eth }
+        if let cell = candidates.first(where: { $0.type == .cellular }) { return cell }
+        return candidates.first ?? path.availableInterfaces.first
+    }
+
     private func notifyInterfaceListener(_ listener: any LibboxInterfaceUpdateListenerProtocol, path: Network.NWPath) {
         let desc = describePath(path)
         listener.updateNetworkPath(desc)
         if desc == lastNetworkPath { return }
         lastNetworkPath = desc
-        guard path.status != .unsatisfied, let first = path.availableInterfaces.first else {
+        guard path.status != .unsatisfied, let chosen = Self.selectPhysicalInterface(from: path) else {
             listener.updateDefaultInterface("", interfaceIndex: -1, isExpensive: false, isConstrained: false)
             return
         }
         listener.updateDefaultInterface(
-            first.name,
-            interfaceIndex: Int32(first.index),
+            chosen.name,
+            interfaceIndex: Int32(chosen.index),
             isExpensive: path.isExpensive,
             isConstrained: path.isConstrained
         )
@@ -360,7 +378,9 @@ public final class TunnelPlatformInterface: NSObject, LibboxPlatformInterfacePro
             return NetworkInterfaceIteratorBox([])
         }
         var items: [LibboxNetworkInterface] = []
-        for it in path.availableInterfaces {
+        let physicalList = path.availableInterfaces.filter { !Self.isVirtualTunnelInterface($0.name) }
+        let effectiveList = physicalList.isEmpty ? path.availableInterfaces : physicalList
+        for it in effectiveList {
             let netIf = LibboxNetworkInterface()
             netIf.name = it.name
             netIf.index = Int32(it.index)

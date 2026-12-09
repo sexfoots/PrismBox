@@ -54,14 +54,15 @@ public enum LatencyTester {
     public static func measureRealDelay(
         localSocksPort: Int,
         testUrl: String = defaultHttp204Url,
-        timeoutMs: Int = 5500
+        timeoutMs: Int = 3800
     ) -> Int {
         let primary = testUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? defaultHttp204Url : testUrl
-        let ms1 = measureOverPosixSocks5(localPort: localSocksPort, urlString: primary, timeoutMs: timeoutMs)
+        let perTryTimeout = max(2500, min(timeoutMs, 4200))
+        let ms1 = measureOverPosixSocks5(localPort: localSocksPort, urlString: primary, timeoutMs: perTryTimeout)
         if ms1 > 0 { return ms1 }
 
         if primary.lowercased() != fallbackHttp204Url {
-            let ms2 = measureOverPosixSocks5(localPort: localSocksPort, urlString: fallbackHttp204Url, timeoutMs: timeoutMs)
+            let ms2 = measureOverPosixSocks5(localPort: localSocksPort, urlString: fallbackHttp204Url, timeoutMs: perTryTimeout)
             if ms2 > 0 { return ms2 }
         }
         return ProxyNode.latencyTimeout

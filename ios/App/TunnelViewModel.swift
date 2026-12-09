@@ -237,7 +237,27 @@ public final class TunnelViewModel: ObservableObject {
 
     public func selectNode(_ node: ProxyNode) {
         store.selectedNodeId = node.id
-        hotReloadIfConnected()
+        saveStore()
+        guard isConnected,
+              let session = tunnelManager?.connection as? NETunnelProviderSession,
+              let req = try? JSONSerialization.data(withJSONObject: [
+                  "action": "select_node",
+                  "nodeId": node.id
+              ]) else {
+            return
+        }
+        try? session.sendProviderMessage(req) { [weak self] responseData in
+            Task { @MainActor in
+                guard let self else { return }
+                self.refreshLogs()
+                if let data = responseData,
+                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   (json["ok"] as? Bool) == false,
+                   let errMsg = json["error"] as? String {
+                    self.showToast("切换失败: \(errMsg)")
+                }
+            }
+        }
     }
 
     public func selectGroup(_ groupId: String) {
@@ -265,7 +285,7 @@ public final class TunnelViewModel: ObservableObject {
 
     public func deleteNode(_ node: ProxyNode) {
         store.nodes.removeAll { $0.id == node.id }
-        saveStore()
+        hotReloadIfConnected()
     }
 
     public func duplicateNode(_ node: ProxyNode) {
@@ -274,7 +294,7 @@ public final class TunnelViewModel: ObservableObject {
         copy.name = "\(node.name) (副本)"
         copy.latencyMs = ProxyNode.latencyUntested
         store.nodes.append(copy)
-        saveStore()
+        hotReloadIfConnected()
         showToast("已复制节点")
     }
 
@@ -346,7 +366,7 @@ public final class TunnelViewModel: ObservableObject {
         if store.selectedNodeId.isEmpty, let first = parsed.first {
             store.selectedNodeId = first.id
         }
-        saveStore()
+        hotReloadIfConnected()
         showToast("成功导入 \(parsed.count) 个节点")
     }
 
@@ -354,7 +374,7 @@ public final class TunnelViewModel: ObservableObject {
         let abs = url.absoluteString
         if let single = ProtocolUriCodec.parseSingleLink(abs, groupId: store.selectedGroupId) {
             store.nodes.append(single)
-            saveStore()
+            hotReloadIfConnected()
             showToast("已导入节点: \(single.name)")
             return
         }
@@ -441,7 +461,7 @@ public final class TunnelViewModel: ObservableObject {
             store.nodes.append(contentsOf: parsedNodes)
             store.selectedGroupId = group.id
             store.selectedNodeId = parsedNodes[0].id
-            saveStore()
+            hotReloadIfConnected()
             showToast("订阅更新成功：共 \(parsedNodes.count) 个节点")
         } catch {
             showToast("订阅请求错误: \(error.localizedDescription)")
@@ -511,10 +531,19 @@ public final class TunnelViewModel: ObservableObject {
                     for (nodeId, ms) in latencies {
                         updateNodeLatency(id: nodeId, ms: ms)
                     }
-                    // Any nodes outside the tunnel's 48 pre-allocated ports fall back to timeout/in-app
                     let missing = targets.filter { latencies[$0.id] == nil }
-                    if !missing.isEmpty {
-                        for n in missing { updateNodeLatency(id: n.id, ms: ProxyNode.latencyTimeout) }
+                    if missing.isEmpty {
+                        return
+                    }
+                    // Probe any overflow nodes (>48) using in-app engine rather than marking timeout
+                    let allSnapshot = store.nodes
+                    let cfgSnapshot = store.settings
+                    await InAppProbeEngine.probeBatch(
+                        targets: missing,
+                        allNodes: allSnapshot,
+                        settings: cfgSnapshot
+                    ) { [weak self] nId, ms in
+                        self?.updateNodeLatency(id: nId, ms: ms)
                     }
                     return
                 }

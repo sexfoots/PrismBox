@@ -32,23 +32,41 @@ final class InAppProbePlatformInterface: NSObject, LibboxPlatformInterfaceProtoc
         throw NSError(domain: "InAppProbe", code: -1, userInfo: nil)
     }
 
+    private static func isVirtualInterface(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower.hasPrefix("utun")
+            || lower.hasPrefix("ipsec")
+            || lower.hasPrefix("ppp")
+            || lower.hasPrefix("lo")
+            || lower.hasPrefix("awdl")
+            || lower.hasPrefix("llw")
+    }
+
+    private static func pickPhysicalInterface(_ path: Network.NWPath) -> Network.NWInterface? {
+        let list = path.availableInterfaces.filter { !isVirtualInterface($0.name) }
+        if let wifi = list.first(where: { $0.type == .wifi }) { return wifi }
+        if let eth = list.first(where: { $0.type == .wiredEthernet }) { return eth }
+        if let cell = list.first(where: { $0.type == .cellular }) { return cell }
+        return list.first ?? path.availableInterfaces.first
+    }
+
     func startDefaultInterfaceMonitor(_ listener: (any LibboxInterfaceUpdateListenerProtocol)?) throws {
         guard let listener else { return }
         let monitor = NWPathMonitor()
         nwMonitor = monitor
         let sem = DispatchSemaphore(value: 0)
         monitor.pathUpdateHandler = { path in
-            if path.status != .unsatisfied, let first = path.availableInterfaces.first {
+            if path.status != .unsatisfied, let chosen = Self.pickPhysicalInterface(path) {
                 listener.updateDefaultInterface(
-                    first.name,
-                    interfaceIndex: Int32(first.index),
+                    chosen.name,
+                    interfaceIndex: Int32(chosen.index),
                     isExpensive: path.isExpensive,
                     isConstrained: path.isConstrained
                 )
             }
             sem.signal()
             monitor.pathUpdateHandler = { updated in
-                if updated.status != .unsatisfied, let f = updated.availableInterfaces.first {
+                if updated.status != .unsatisfied, let f = Self.pickPhysicalInterface(updated) {
                     listener.updateDefaultInterface(
                         f.name,
                         interfaceIndex: Int32(f.index),
@@ -71,7 +89,9 @@ final class InAppProbePlatformInterface: NSObject, LibboxPlatformInterfaceProtoc
         guard let path = nwMonitor?.currentPath, path.status != .unsatisfied else {
             return ArrayIterator([])
         }
-        let items: [LibboxNetworkInterface] = path.availableInterfaces.map {
+        let filtered = path.availableInterfaces.filter { !Self.isVirtualInterface($0.name) }
+        let source = filtered.isEmpty ? path.availableInterfaces : filtered
+        let items: [LibboxNetworkInterface] = source.map {
             let item = LibboxNetworkInterface()
             item.name = $0.name
             item.index = Int32($0.index)
@@ -223,8 +243,8 @@ enum InAppProbeEngine {
             do {
                 try server.start()
                 try server.startOrReloadService(compiled.configJson, options: LibboxOverrideOptions())
-                // Wait briefly for loopback mixed listeners to bind
-                try? await Task.sleep(nanoseconds: 120_000_000)
+                // Allow physical interface binding and loopback listeners to settle
+                try? await Task.sleep(nanoseconds: 260_000_000)
 
                 let testUrl = settings.urlTestUrl
                 await withTaskGroup(of: (String, Int).self) { group in

@@ -30,6 +30,10 @@ public enum AppGroup {
         sharedDirectory.appendingPathComponent("tunnel_runtime.log")
     }
 
+    public static var singBoxCoreLogFileURL: URL {
+        sharedDirectory.appendingPathComponent("singbox_core.log")
+    }
+
     public enum Key {
         public static let activeNodeId = "active_node_id"
         public static let activeNodeName = "active_node_name"
@@ -53,13 +57,22 @@ public enum AppGroup {
     }
 
     public static func readTunnelLogs() -> [String] {
-        guard let text = try? String(contentsOf: tunnelLogFileURL, encoding: .utf8) else {
-            return []
+        var combined: [String] = []
+        if let text = try? String(contentsOf: tunnelLogFileURL, encoding: .utf8) {
+            combined.append(contentsOf: text.components(separatedBy: .newlines).filter { !$0.isEmpty }.suffix(150))
         }
-        return text.components(separatedBy: .newlines).filter { !$0.isEmpty }.suffix(300)
+        if let coreText = try? String(contentsOf: singBoxCoreLogFileURL, encoding: .utf8) {
+            let coreLines = coreText.components(separatedBy: .newlines).filter { !$0.isEmpty }.suffix(150)
+            if !coreLines.isEmpty {
+                combined.append("--- sing-box 内核日志 ---")
+                combined.append(contentsOf: coreLines)
+            }
+        }
+        return combined
     }
 
     public static func clearTunnelLogs() {
         try? "".write(to: tunnelLogFileURL, atomically: true, encoding: .utf8)
+        try? "".write(to: singBoxCoreLogFileURL, atomically: true, encoding: .utf8)
     }
 }

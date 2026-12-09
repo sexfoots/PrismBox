@@ -222,7 +222,11 @@ public enum SingBoxConfigBuilder {
         inbounds.append(contentsOf: probeInbounds)
 
         var root: [String: Any] = [
-            "log": ["level": "info", "timestamp": true],
+            "log": [
+                "level": "info",
+                "timestamp": true,
+                "output": AppGroup.singBoxCoreLogFileURL.path
+            ],
             "dns": buildDnsDict(settings),
             "inbounds": inbounds,
             "outbounds": allOutbounds,
@@ -534,7 +538,7 @@ public enum SingBoxConfigBuilder {
             if !node.obfsType.isEmpty {
                 ob["obfs"] = ["type": node.obfsType, "password": node.obfsPassword]
             }
-            ob["tls"] = buildQuicTls(node, settings: settings)
+            ob["tls"] = buildQuicTls(node, settings: settings, defaultAlpn: ["h3"])
 
         case .tuic:
             ob["type"] = "tuic"
@@ -545,7 +549,7 @@ public enum SingBoxConfigBuilder {
             ob["congestion_control"] = node.congestionControl.isEmpty ? "bbr" : node.congestionControl
             ob["udp_relay_mode"] = node.udpRelayMode.isEmpty ? "native" : node.udpRelayMode
             if node.zeroRttHandshake { ob["zero_rtt_handshake"] = true }
-            ob["tls"] = buildQuicTls(node, settings: settings)
+            ob["tls"] = buildQuicTls(node, settings: settings, defaultAlpn: ["h3"])
 
         case .anytls:
             ob["type"] = "anytls"
@@ -705,7 +709,7 @@ public enum SingBoxConfigBuilder {
         return tls
     }
 
-    private static func buildQuicTls(_ node: ProxyNode, settings: AppSettings) -> [String: Any] {
+    private static func buildQuicTls(_ node: ProxyNode, settings: AppSettings, defaultAlpn: [String] = []) -> [String: Any] {
         var tls: [String: Any] = ["enabled": true]
         let explicitSni = node.sni.trimmingCharacters(in: .whitespaces)
         let finalSni = (!explicitSni.isEmpty && !isIpLiteral(explicitSni)) ? explicitSni : (!isIpLiteral(node.server) ? node.server : "")
@@ -714,7 +718,11 @@ public enum SingBoxConfigBuilder {
             tls["insecure"] = true
         }
         let alpnList = node.alpn.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        if !alpnList.isEmpty { tls["alpn"] = alpnList }
+        if !alpnList.isEmpty {
+            tls["alpn"] = alpnList
+        } else if !defaultAlpn.isEmpty {
+            tls["alpn"] = defaultAlpn
+        }
         return tls
     }
 
